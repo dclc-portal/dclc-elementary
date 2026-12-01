@@ -75,6 +75,21 @@ textarea.field{padding:10px;min-height:72px}
 .note{padding:8px 0;border-bottom:1px solid #EEF2F6;font-size:14px}
 .small{font-size:12px;color:#4A5B6B;margin-top:2px}
 .nwt{width:100%;border-collapse:collapse;font-size:14px}.nwt th{font-size:11px;letter-spacing:.06em;color:#5A6B7B;font-weight:600;text-align:center;padding:6px 10px;text-transform:uppercase}.nwt th:first-child{text-align:left}.nwt td{padding:10px 10px 4px;vertical-align:top}.nwt .nwc{text-align:center}.nwt tbody{border-top:1px solid #E3E8EE}.nwt .nwd td{padding:0 10px 10px}.nwg{font-size:12px;color:#7A8794}.nwl{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;font-size:13px;margin-top:4px}.nwa{font-size:13px;margin-top:6px}.nwt th{background:transparent!important}.nwk{font-size:11px;letter-spacing:.06em;color:#5A6B7B;font-weight:600}.nwgl{white-space:normal}
+.nwgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
+.nwcard{background:#fff;border:1px solid #E3E8EE;border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.nwh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#F4F7FA;border-bottom:1px solid #E3E8EE}
+.nwsub{font-size:16px;font-weight:700;color:#2E4057}
+.nwst{display:flex;flex-wrap:wrap;gap:8px 22px;padding:14px;align-items:flex-start}
+.nwx{min-width:80px}.nwrit{padding-right:22px;border-right:1px solid #E3E8EE}
+.nwbig{font-size:34px;font-weight:800;line-height:1.05;color:#1B2733}
+.nwxv{font-size:18px;font-weight:700;color:#1B2733}
+.nwrg{margin:0 14px 10px;padding:6px 10px;border-radius:8px;background:#FBE3E4;color:#A4262C;font-size:13px;font-weight:700}
+.nwsec{padding:10px 14px;border-top:1px solid #E3E8EE}
+.nwr{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px dashed #E3E8EE;font-size:13px}.nwr:last-child{border-bottom:0}
+.nwn{color:#1B2733}.nwv{text-align:right;white-space:nowrap}.nwl2{min-width:74px;text-align:right}.nwl2 .chip{margin:0}
+.nwfoot{background:#FAFBFC;margin-top:auto}
+.nwp{display:inline-block;background:#E8EEF5;color:#2E4057;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:600;margin:0 6px 6px 0}
+@media(max-width:480px){.nwgrid{grid-template-columns:1fr}}
 .tiles{display:flex;flex-wrap:wrap;gap:12px}
 .tile{flex:1 1 150px;background:#fff;border:1px solid #E3E8EE;border-radius:12px;padding:14px 16px}
 .tn{font-size:30px;font-weight:700;color:#2E4057;line-height:1.1}.tl{font-size:13px;color:#4A5B6B;margin-top:4px}
@@ -527,7 +542,7 @@ function docsCard(s) {
   const fieCard = `<section class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0;border:0;padding:0">FIE documents</h2>${canDocs() ? `<button class="secondary" data-act="docFind">${open && q.mode === 'fie' ? 'Search again' : 'Find in Drive'}</button>` : ''}</div>
     ${fie.length ? fie.map(d => docRow(d, s)).join('') : `<p class="small" style="margin-top:8px">${canDocs() ? 'No FIE linked yet. Click Find in Drive.' : 'No FIE linked.'}</p>`}${docResults(s, 'fie')}</section>`;
   const otherCard = `<section class="card"><h2>Additional documentation</h2><p class="small" style="margin:-4px 0 8px">Other documents in the student's folder (ARD, 504, private testing, consent, reports, etc.).</p>
-    ${canDocs() ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="primary" data-act="docUploadOpen">Upload file</button><button class="primary" data-act="docEmailOpen">Add email</button></div>` : ''}
+    ${canDocs() ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="primary" data-act="docUploadOpen">Upload file</button></div>` : ''}
     ${canDocs() ? `<div style="display:flex;gap:8px"><input class="field" id="docQ" placeholder="e.g. ARD, 504 Plan, Private Testing" value="${open && q.mode === 'other' ? esc(q.term || '') : ''}" maxlength="60" aria-label="Document type to search for"><button class="secondary" data-act="docSearch">Search</button></div>` : ''}
     ${other.length ? other.map(d => docRow(d, s)).join('') : '<p class="small" style="margin-top:8px">No additional documents linked yet.</p>'}${docResults(s, 'other')}</section>`;
   return `<div class="row">${fieCard}${otherCard}</div>`;
@@ -785,17 +800,28 @@ function nweaCard(s) {
     <div style="margin-top:8px"><button class="link" data-act="tab" data-t="Progress Monitoring">See goal areas and details</button></div></section>`;
 }
 function nweaTable(s, rs) {
-  const rows = rs.map(r => {
+  const cards = rs.map(r => {
     const rg = parseFloat(r.rapidGuessing); const rgFlag = isFinite(rg) && rg >= 10;
-    const lq = r.lexile ? `Lexile ${esc(r.lexile)} <span class="nwg">(${esc(r.lexileMin)}&ndash;${esc(r.lexileMax)})</span>` : r.quantile ? `Quantile ${esc(r.quantile)} <span class="nwg">(${esc(r.quantileMin)}&ndash;${esc(r.quantileMax)})</span>` : '&mdash;';
+    const lq = r.lexile ? ['LEXILE', esc(r.lexile), r.lexileMin ? esc(r.lexileMin) + '\u2013' + esc(r.lexileMax) : ''] : r.quantile ? ['QUANTILE', esc(r.quantile), r.quantileMin ? esc(r.quantileMin) + '\u2013' + esc(r.quantileMax) : ''] : null;
     const meta = [r.date, r.minutes ? esc(r.minutes) + ' min' : ''].filter(Boolean).join(' &middot; ');
-    const goals = (r.goals || []).map(g => `<span class="nwgl">${esc(g.name)} <b>${esc(g.rit)}</b> <span class="nwg">${esc(g.range)}</span> ${levelChip(g.level)}</span>`).join('');
-    return `<tbody><tr class="nwm"><td><b>${esc(r.subject)}</b>${r.screening ? ' <span class="chip cf" style="margin:0">Screening</span>' : ''}</td>
-      <td class="nwc"><b style="font-size:18px">${esc(r.rit)}</b><div class="nwg">&plusmn;${esc(r.se)}</div>${growthBadge(s, r)}</td><td class="nwc">${r.pct ? ord(r.pct) : ''}</td><td class="nwc">${levelChip(r.level)}</td><td class="nwc">${lq}</td>
-      <td>${meta}${rgFlag ? ` &middot; <b style="color:#A4262C">${Math.round(rg)}% rapid guessing</b>` : ''}</td></tr>
-      <tr class="nwd"><td colspan="6">${goals ? `<div class="nwl"><span class="nwk">GOAL AREAS</span>${goals}</div>` : ''}${r.accommodations ? `<div class="nwa"><span class="nwk">ACCOMMODATIONS USED</span> ${esc(r.accommodations)}</div>` : ''}</td></tr></tbody>`;
+    const top = LEVEL_STYLE[r.level] ? LEVEL_STYLE[r.level][1] : '#CBD5DF';
+    const goals = (r.goals || []).map(g => `<div class="nwr"><span class="nwn">${esc(g.name)}</span><span class="nwv"><b>${esc(g.rit)}</b> <span class="nwg">${esc(g.range)}</span></span><span class="nwl2">${levelChip(g.level)}</span></div>`).join('');
+    const acc = nweaAccText(r.accommodations).map(a => `<span class="nwp">${esc(a)}</span>`).join('');
+    const stat = (k, v, sub) => `<div class="nwx"><div class="nwk">${k}</div><div class="nwxv">${v}</div>${sub ? `<div class="nwg">${sub}</div>` : ''}</div>`;
+    return `<div class="nwcard" style="border-top:4px solid ${top}">
+      <div class="nwh"><div class="nwsub">${esc(r.subject)}${r.screening ? ' <span class="chip cf" style="margin:0 0 0 6px">Screening</span>' : ''}</div><div class="nwg" style="font-size:13px">${meta}</div></div>
+      <div class="nwst">
+        <div class="nwx nwrit"><div class="nwk">RIT</div><div class="nwbig">${esc(r.rit)}</div><div class="nwg">&plusmn;${esc(r.se)}</div>${growthBadge(s, r)}</div>
+        ${stat('PERCENTILE', r.pct ? ord(r.pct) : '&mdash;', '')}
+        <div class="nwx"><div class="nwk">ACHIEVEMENT</div><div class="nwxv" style="padding-top:2px">${levelChip(r.level) || '&mdash;'}</div></div>
+        ${lq ? stat(lq[0], lq[1], lq[2]) : ''}
+      </div>
+      ${rgFlag ? `<div class="nwrg">&#9888; ${Math.round(rg)}% rapid guessing on this test</div>` : ''}
+      ${goals ? `<div class="nwsec"><div class="nwk" style="margin-bottom:4px">GOAL AREAS</div>${goals}</div>` : ''}
+      ${acc ? `<div class="nwsec nwfoot"><div class="nwk" style="margin-bottom:6px">ACCOMMODATIONS USED</div>${acc}</div>` : ''}
+    </div>`;
   }).join('');
-  return `<div class="tw"><table class="nwt"><thead><tr><th>Subject</th><th>RIT</th><th>Percentile</th><th>Achievement</th><th>Lexile / Quantile</th><th style="text-align:left">Test</th></tr></thead>${rows}</table></div>`;
+  return `<div class="nwgrid">${cards}</div>`;
 }
 /** Progress Monitoring tab: one row per subject, term pills once there is more than one term. */
 function nweaSection(s) {
@@ -1692,19 +1718,9 @@ function summaryHtml() {
 
 /* ----- student's Testing History tab ----- */
 function testingTab(s) {
-  const t0 = today(); const prog = stuProgress(s);
-  const wins = windows().filter(w => winApplies(w, s.grade)).sort((a, b) => b.start.localeCompare(a.start));
-  const wRows = wins.map(w => {
-    const hits = prog.filter(x => x.date >= w.start && x.date <= w.end && (w.measure === 'NWEA' ? /^NWEA/.test(x.measure) : x.measure === 'DRA'));
-    const nw = w.measure === 'NWEA' ? nweaResults(s).filter(r => { const d = nweaIso(r.date); return d && d >= w.start && d <= w.end; }).sort(nweaSort) : [];
-    const st = (hits.length || nw.length) ? 'Done' : t0 < w.start ? 'Upcoming' : t0 <= w.end ? 'Open' : 'Missed';
-    const cls = { Done:'svc', Upcoming:'none', Open:'cf', Missed:'err' }[st];
-    return `<tr><td><b>${esc(w.name)}</b><div class="small">${esc(w.measure)}</div></td><td>${esc(winRange(w))}</td><td><span class="chip ${cls}">${st}</span></td><td>${nw.map(r => `<div>${esc(r.subject)}: <b>RIT ${esc(r.rit)}</b> <span class="small">${esc(shortDate(nweaIso(r.date)))}</span></div>`).join('')}${hits.map(h => `<div>${esc(h.measure)}: <b>${esc(h.score)}</b> <span class="small">${esc(shortDate(h.date))}</span></div>`).join('') || (nw.length ? '' : '<span class="small">-</span>')}</td></tr>`; }).join('');
   const mine = tests().filter(t => (t.studentIds || []).includes(s.id)).sort((a, b) => b.date.localeCompare(a.date));
   const tRows = mine.map(t => `<tr><td style="white-space:nowrap">${esc(fmtDate(t.date))}</td><td><b>${esc(t.title)}</b><div class="small">${esc(t.type)}</div></td><td>${esc(WHERE_SHORT[t.where])}</td><td>${statusChip(t)}</td><td><button class="link" data-act="openTest" data-id="${esc(t.id)}">Open</button></td></tr>`).join('');
-  return `<section class="card"><h2>NWEA and DRA windows</h2>${wRows ? `<div class="tw"><table style="min-width:520px"><thead><tr><th>Window</th><th>Dates</th><th>Status</th><th>Results</th></tr></thead><tbody>${wRows}</tbody></table></div>` : '<p class="empty">No windows apply to this grade yet.' + (isAdmin() ? ' Add them on the Testing calendar page.' : '') + '</p>'}
-      <div class="small" style="margin-top:8px">Done means an NWEA score or a progress entry for that test is dated inside the window.</div></section>
-    <section class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:2px solid #E3E8EE;margin-bottom:12px"><h2 style="border:0;margin:0;padding:8px 0">Classroom tests and quizzes</h2>${canAddHere() ? '<button class="primary" data-act="addTestFor">+ Add a test</button>' : ''}</div>
+  return `<section class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:2px solid #E3E8EE;margin-bottom:12px"><h2 style="border:0;margin:0;padding:8px 0">Classroom tests and quizzes</h2>${canAddHere() ? '<button class="primary" data-act="addTestFor">+ Add a test</button>' : ''}</div>
       ${tRows ? `<div class="tw"><table style="min-width:520px"><thead><tr><th>Date</th><th>Test</th><th>Where</th><th>Status</th><th></th></tr></thead><tbody>${tRows}</tbody></table></div>` : '<p class="empty">No tests on the calendar for this student yet.</p>'}</section>`;
 }
 
