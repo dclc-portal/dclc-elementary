@@ -197,6 +197,9 @@ const TABS = ['Overview','Teacher Information','Accommodations','Progress Monito
 const COMING = {};
 const VIEW_COMING = {};
 const PROGRESS_MEASURES = ['NWEA Reading','NWEA Math','NWEA Language Usage','NWEA Science','DRA','BUILD','Take Flight','Other'];
+// Each person's own Gmail search script (searches THEIR inbox only). After a person deploys their script,
+// paste its web app URL between the quotes next to their name exactly as the person signs in. Blank = no email search.
+const EMAIL_SEARCH_URLS = { 'Wendy Blasingame': 'https://script.google.com/macros/s/AKfycbx1BrvnblNrlmcE5I77GGaNzj8FAGQVx-EhjFRjM-CDa5jrDwuwbgkW2A0pGi9NSnIv/exec' };
 const NOTE_TYPES = ['Reminder','Observation','Parent phone call','Email','Fall conference','Spring conference','Intervention team meeting','Other'];
 const DIAGNOSES = ['Dyslexia', 'Dysgraphia', 'Dyscalculia', 'SLD', 'SLD – Reading', 'SLD – Written Expression', 'SLD – Math', 'ADHD – Inattentive', 'ADHD – Combined', 'Anxiety', 'Processing Disorder', 'Intellectual Disability', 'OHI', 'ED', 'Listening Comprehension', 'Language Processing Disorder', 'Autism', 'Deaf / Hard of Hearing', 'At Risk – Dyslexia', 'Other'];
 const ACC_GROUPS = [['INSTRUCTIONAL ACCOMMODATIONS', 0, 18], ['CLASSWORK / HOMEWORK', 18, 24], ['STUDY AID', 24, 26], ['TESTING ACCOMMODATIONS', 26, 34], ['ACADEMIC & THERAPEUTIC SUPPORT', 34, 37]];
@@ -950,6 +953,37 @@ function attHtml(p) {
   return `${chips}<div style="display:flex;gap:6px;flex-wrap:wrap"><input class="field" id="${p}AttQ" placeholder="File name (blank shows everything)" value="${esc(a.q)}" style="flex:1 1 140px;min-width:0" aria-label="Search the student's Drive folder"><button type="button" class="secondary" data-act="attFind" data-p="${p}">Find in Drive</button></div><div style="margin-top:8px">${res}</div>`;
 }
 function attRender(p) { const el = $(p + 'Att'); if (el) el.innerHTML = attHtml(p); }
+function emailUrlFor(asName) {
+  const u = state.user || {}; const own = EMAIL_SEARCH_URLS[u.name];
+  if (own) return { name: u.name, url: own };
+  if (u.role !== 'admin') return null;
+  const names = Object.keys(EMAIL_SEARCH_URLS).filter(n => EMAIL_SEARCH_URLS[n]); if (!names.length) return null;
+  const n = names.includes(asName) ? asName : names[0]; return { name: n, url: EMAIL_SEARCH_URLS[n], all: names };
+}
+function emailCard(s) {
+  if (!canWrite() || (state.user && state.user.role === 'teacher')) return '';
+  const u = emailUrlFor(state.em && state.em.as); if (!u) return '';
+  const pick = u.all && u.all.length > 1 ? `<select class="field" id="emAs" style="width:auto" aria-label="Search whose Gmail">${u.all.map(n => `<option${n === u.name ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : '';
+  return `<section class="card" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Parent email communication</h2><div style="display:flex;gap:8px;align-items:center">${pick}<button class="secondary" data-act="emSearch">${u.all ? 'Search Gmail' : 'Search my Gmail'}</button></div></div>
+    <div class="small" style="margin:6px 0 10px">${u.all ? 'Searches the selected person\'s own Gmail' : 'Searches your own Gmail'} for emails with this student's parents. Click Log to copy a conversation into the Add an entry box, then review it and click Save entry.</div>
+    <div id="emList">${emListHtml(s)}</div></section>`;
+}
+function emListHtml(s) {
+  const e = state.em; if (!e || e.sid !== (s && s.id)) return '<p class="empty">Click Search Gmail to look for parent correspondence.</p>';
+  if (e.busy) return '<p class="empty">Searching Gmail...</p>';
+  if (e.err) return `<div class="banner err" role="alert">${esc(e.err)}</div>`;
+  if (!e.threads.length) return `<p class="empty">${e.searched && e.searched.length ? 'No correspondence found for ' + esc(e.searched.join(', ')) + '.' : 'No parent email is on file for this student. Add one in Edit student.'}</p>`;
+  const fd = x => fmtDate(emIso(x));
+  return e.threads.map((t, i) => {
+    const msgs = t.messages || []; const n = msgs.length || t.messageCount || 1;
+    const range = t.firstDate && emIso(t.firstDate) !== emIso(t.date) ? fd(t.firstDate) + ' - ' + fd(t.date) : fd(t.date);
+    const full = e.open && e.open[i] ? `<div style="margin:6px 0">${msgs.map(m => `<div style="padding:6px 0;border-top:1px dashed #CBD5DF"><div class="small" style="margin:0"><b>${esc(m.from)}</b> &middot; ${esc(fd(m.date))}</div><div style="white-space:pre-wrap">${esc(m.body) || '<i>(no text)</i>'}</div></div>`).join('')}</div>` : '';
+    return `<div style="border:1px solid #CBD5DF;border-radius:8px;padding:8px 10px;margin-bottom:6px"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(t.subject)}</b><span class="small" style="margin:0;white-space:nowrap">${esc(range)}</span></div>
+      <div class="small" style="margin:2px 0 6px">${esc(t.snippet)}</div>${full}
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="secondary" data-act="emLog" data-i="${i}">Log ${n > 1 ? 'whole thread (' + n + ' messages)' : 'this email'}</button>${msgs.length ? `<button class="secondary" data-act="emToggle" data-i="${i}">${e.open && e.open[i] ? 'Hide' : 'Show full'} ${n > 1 ? 'thread' : 'email'}</button>` : ''}</div></div>`;
+  }).join('');
+}
+function emIso(x) { const d = new Date(x); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function docTab(s) {
   const all = stuNotes(s); const f = state.noteType || '';
   const list = f ? all.filter(x => x.type === f) : all;
@@ -959,7 +993,7 @@ function docTab(s) {
       <div class="banner err hidden" id="inlineErr" role="alert"></div>${ntFields('na')}<button class="primary" data-act="saveNote" data-p="na">Save entry</button>
       <div class="small">Teachers, the principal and the learning support team all see every entry for this student. Attached files are hidden from teachers.</div></section>`
     : `<section class="card" style="flex:1 1 280px"><div class="banner">You can see documentation for your own students. Learning support adds the entries.</div></section>`;
-  return `<div class="row" style="align-items:flex-start"><section class="card" style="flex:2 1 460px;min-width:0"><h2>Documentation</h2><div style="margin-bottom:12px">${chips}</div>${items || '<p class="empty">No entries' + (f ? ' of this type' : '') + ' yet.</p>'}</section>${form}</div>`;
+  return `<div class="row" style="align-items:flex-start"><section class="card" style="flex:2 1 460px;min-width:0"><h2>Documentation</h2><div style="margin-bottom:12px">${chips}</div>${items || '<p class="empty">No entries' + (f ? ' of this type' : '') + ' yet.</p>'}</section>${form}</div>${emailCard(s)}`;
 }
 
 function gradeTab(s) {
@@ -1766,6 +1800,29 @@ const actions = {
   },
   docUploadOpen: () => uploadModal(student()),
   docEmailOpen: () => emailModal(student()),
+  emSearch: async () => {
+    const s = student(); if (!s) return;
+    const sel = $('emAs'); const u = emailUrlFor(sel ? sel.value : (state.em && state.em.as)); if (!u) return;
+    state.em = { sid: s.id, as: u.name, busy: true, err: '', threads: [], open: {}, searched: [] }; const L = $('emList'); if (L) L.innerHTML = emListHtml(s);
+    const em = (s.parents || []).map(p => String(p.email || '').trim()).filter(Boolean);
+    let r;
+    try { r = await fetch(u.url + (u.url.includes('?') ? '&' : '?') + 'action=getParentEmailThreads&parent1=' + encodeURIComponent(em[0] || '') + '&parent2=' + encodeURIComponent(em[1] || '') + '&token=' + encodeURIComponent(state.token || '')).then(x => x.json()); }
+    catch (e) { r = { error: 'Search failed. Make sure the Gmail search script is deployed and authorized for this person.' }; }
+    const cur = state.em; if (!cur || cur.sid !== s.id) return;
+    cur.busy = false; if (r && r.ok === false || (r && r.error)) cur.err = String(r.error || 'Search failed.'); else { cur.threads = (r && r.threads) || []; cur.searched = (r && r.searchedEmails) || em; }
+    const L2 = $('emList'); if (L2) L2.innerHTML = emListHtml(s);
+  },
+  emToggle: el => { const e = state.em; if (!e) return; e.open = e.open || {}; e.open[el.dataset.i] = !e.open[el.dataset.i]; const L = $('emList'); if (L) L.innerHTML = emListHtml(student()); },
+  emLog: el => {
+    const e = state.em; const t = e && e.threads[+el.dataset.i]; if (!t) return;
+    const msgs = t.messages || []; const fw = x => { const d = new Date(x); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+    let text = msgs.length ? t.subject + (msgs.length > 1 ? '\n(' + msgs.length + ' messages)' : '') + '\n\n' + msgs.map(m => fw(m.date) + ' - ' + m.from + ':\n' + (m.body || '(no text)')).join('\n\n') : t.subject + '\n\n' + (t.snippet || '');
+    let note = ''; if (text.length > 3900) { text = text.slice(0, 3900) + '\n[shortened]'; note = ' The email was long, so it was shortened to fit.'; }
+    const set = (id, v) => { const x = $(id); if (x) x.value = v; };
+    set('naType', 'Email'); set('naDate', emIso(t.date) || today()); set('naText', text);
+    const f = $('naText'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); }
+    const er = $('inlineErr'); if (er) { er.className = 'banner'; er.textContent = 'Email copied into the entry.' + note + ' Review it, then click Save entry.'; }
+  },
   docUploadSave: async () => {
     const btn = $('upGo'); const upLbl = val('upType'); let files;
     try { files = await readFilesB64('upFiles'); } catch (e) { return modalErr(e.message); }
