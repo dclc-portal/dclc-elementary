@@ -364,7 +364,7 @@ async function doLogin() {
   await loadAll(true);
 }
 async function loadAll(showErr) {
-  const r = await api('getAll');
+  const r = await api('getAll', showErr ? { quick: true } : undefined);   // showErr is only set for the first load after sign-in or a page reload
   if (handleAuthError(r)) return;
   if (r.error) { state.notice = { type:'err', text: r.error }; render(); return; }
   state.data = r; state.user = r.user; state.syncedAt = new Date();
@@ -994,20 +994,52 @@ function emailCard(s) {
     <div class="small" style="margin:6px 0 10px">${u.all ? 'Searches the selected person\'s own Gmail' : 'Searches your own Gmail'} for emails with this student's parents. Click Log to copy a conversation into the Add an entry box, then review it and click Save entry.</div>
     <div id="emList">${emListHtml(s)}</div></section>`;
 }
+const EMAIL_SKIP_SUBJECTS = ['newsletter', 'This Week in Elem'];   // newsletters that are never shown in the parent email search
+const emEmails = x => (x.parents || []).map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
+const emFirst = n => String(n || '').trim().split(/\s+/)[0];
+const emHas = (text, name) => !!name && new RegExp('(^|[^A-Za-z])' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z]|$)', 'i').test(text);
+/** Sorts threads by which children they name, using the student and the siblings who share a parent email. */
+function emSort(s, threads) {
+  const mine = emEmails(s);
+  const sibs = (state.data.students || []).filter(x => x.id !== s.id && !x.archived && emEmails(x).some(a => mine.includes(a)));
+  const me = emFirst(s.name);
+  const sibNames = [...new Set(sibs.map(x => emFirst(x.name)).filter(n => n && n.toLowerCase() !== me.toLowerCase()))];
+  let skipped = 0; const keep = [];
+  threads.forEach(t => {
+    const subj = String(t.subject || '').toLowerCase();
+    const frm = (t.messages || []).map(m => m.from || '').join(' ').toLowerCase();
+    if (EMAIL_SKIP_SUBJECTS.some(x => subj.includes(x.toLowerCase())) || /newsletter/.test(frm)) { skipped++; return; }
+    const text = [t.subject, t.snippet].concat((t.messages || []).map(m => m.body)).join('\n');
+    const hasMe = emHas(text, me), also = sibNames.filter(n => emHas(text, n));
+    t._also = hasMe ? also : []; t._c = hasMe ? 'me' : (also.length ? 'sib' : 'none'); keep.push(t);
+  });
+  return { threads: keep, sibs: sibNames, skipped };
+}
 function emListHtml(s) {
   const e = state.em; if (!e || e.sid !== (s && s.id)) return '<p class="empty">Click Search Gmail to look for parent correspondence.</p>';
   if (e.busy) return '<p class="empty">Searching Gmail...</p>';
   if (e.err) return `<div class="banner err" role="alert">${esc(e.err)}</div>`;
   if (!e.threads.length) return `<p class="empty">${e.searched && e.searched.length ? 'No correspondence found for ' + esc(e.searched.join(', ')) + '.' : 'No parent email is on file for this student. Add one in Edit student.'}</p>`;
   const fd = x => fmtDate(emIso(x));
-  return e.threads.map((t, i) => {
+  const card = (t, i) => {
     const msgs = t.messages || []; const n = msgs.length || t.messageCount || 1;
     const range = t.firstDate && emIso(t.firstDate) !== emIso(t.date) ? fd(t.firstDate) + ' - ' + fd(t.date) : fd(t.date);
     const full = e.open && e.open[i] ? `<div style="margin:6px 0">${msgs.map(m => `<div style="padding:6px 0;border-top:1px dashed #CBD5DF"><div class="small" style="margin:0"><b>${esc(m.from)}</b> &middot; ${esc(fd(m.date))}</div><div style="white-space:pre-wrap">${esc(m.body) || '<i>(no text)</i>'}</div></div>`).join('')}</div>` : '';
     return `<div style="border:1px solid #CBD5DF;border-radius:8px;padding:8px 10px;margin-bottom:6px"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(t.subject)}</b><span class="small" style="margin:0;white-space:nowrap">${esc(range)}</span></div>
       <div class="small" style="margin:2px 0 6px">${esc(t.snippet)}</div>${full}
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="secondary" data-act="emLog" data-i="${i}">Log ${n > 1 ? 'whole thread (' + n + ' messages)' : 'this email'}</button>${msgs.length ? `<button class="secondary" data-act="emToggle" data-i="${i}">${e.open && e.open[i] ? 'Hide' : 'Show full'} ${n > 1 ? 'thread' : 'email'}</button>` : ''}</div></div>`;
-  }).join('');
+  };
+  const grp = c => e.threads.map((t, i) => t._c === c ? [t, i] : null).filter(Boolean);
+  const mine = grp('me'), none = grp('none'), sib = grp('sib');
+  const head = (txt) => `<p class="small" style="margin:12px 0 6px;font-weight:600">${txt}</p>`;
+  const tag = t => t._also && t._also.length ? `<div class="small" style="margin:0 0 4px"><span style="background:#FFF4D6;color:#7A5200;padding:1px 8px;border-radius:8px">Also mentions ${esc(t._also.join(', '))}</span></div>` : '';
+  let out = '';
+  if (e.sibs && e.sibs.length) out += `<p class="small" style="margin:0 0 6px">Showing emails about ${esc((s.name || '').split(/\s+/)[0])}. Siblings sharing these parent emails: ${esc(e.sibs.join(', '))}.</p>`;
+  out += mine.length ? head('About ' + esc((s.name || '').split(/\s+/)[0]) + ' (' + mine.length + ')') + mine.map(([t, i]) => tag(t) + card(t, i)).join('') : (none.length || sib.length ? '<p class="empty">No emails name this student.</p>' : '');
+  if (none.length) out += head('Does not name any child (' + none.length + ')') + none.map(([t, i]) => card(t, i)).join('');
+  if (sib.length) out += `<div class="small" style="margin-top:12px;padding-top:8px;border-top:1px solid #CBD5DF;display:flex;justify-content:space-between;align-items:center"><span>${sib.length} email${sib.length === 1 ? '' : 's'} about siblings ${e.showSib ? 'shown below' : 'hidden'}</span><button class="secondary" data-act="emSib">${e.showSib ? 'Hide them' : 'Show them'}</button></div>` + (e.showSib ? sib.map(([t, i]) => card(t, i)).join('') : '');
+  if (e.skipped) out += `<div class="small" style="margin-top:6px">${e.skipped} newsletter${e.skipped === 1 ? '' : 's'} left out.</div>`;
+  return out;
 }
 function emIso(x) { const d = new Date(x); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function docTab(s) {
@@ -1852,9 +1884,10 @@ const actions = {
     try { r = await fetch(u.url + (u.url.includes('?') ? '&' : '?') + 'action=getParentEmailThreads&parent1=' + encodeURIComponent(em[0] || '') + '&parent2=' + encodeURIComponent(em[1] || '') + '&token=' + encodeURIComponent(state.token || '')).then(x => x.json()); }
     catch (e) { r = { error: 'Search failed. Make sure the Gmail search script is deployed and authorized for this person.' }; }
     const cur = state.em; if (!cur || cur.sid !== s.id) return;
-    cur.busy = false; if (r && r.ok === false || (r && r.error)) cur.err = String(r.error || 'Search failed.'); else { cur.threads = (r && r.threads) || []; cur.searched = (r && r.searchedEmails) || em; }
+    cur.busy = false; if (r && r.ok === false || (r && r.error)) cur.err = String(r.error || 'Search failed.'); else { { const so = emSort(s, (r && r.threads) || []); cur.threads = so.threads; cur.sibs = so.sibs; cur.skipped = so.skipped; } cur.searched = (r && r.searchedEmails) || em; }
     const L2 = $('emList'); if (L2) L2.innerHTML = emListHtml(s);
   },
+  emSib: () => { const e = state.em; if (!e) return; e.showSib = !e.showSib; const L = $('emList'); if (L) L.innerHTML = emListHtml(student()); },
   emToggle: el => { const e = state.em; if (!e) return; e.open = e.open || {}; e.open[el.dataset.i] = !e.open[el.dataset.i]; const L = $('emList'); if (L) L.innerHTML = emListHtml(student()); },
   emLog: el => {
     const e = state.em; const t = e && e.threads[+el.dataset.i]; if (!t) return;
