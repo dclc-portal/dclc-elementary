@@ -1725,10 +1725,37 @@ function testingTab(s) {
 }
 
 /* ---------- actions ---------- */
-async function afterSave(r, okMsg) {
+/** After a save: if the server sent back the changed record, show it right away and refresh quietly in the background. Otherwise reload everything. */
+async function afterSave(r, okMsg, apply) {
   if (handleAuthError(r)) return false;
   if (r.error) { modalErr(r.error); return false; }
-  closeModal(); state.notice = okMsg ? { type:'ok', text: okMsg } : null; await loadAll(); return true;
+  closeModal(); state.notice = okMsg ? { type:'ok', text: okMsg } : null;
+  if (typeof apply === 'function' && state.data) {
+    try { apply(r); state.rev = (state.rev || 0) + 1; bumpIdle(); render(); softRefresh(); return true; } catch (e) { /* fall back to a full reload */ }
+  }
+  await loadAll(); return true;
+}
+const upsertById = (list, rec) => { const i = list.findIndex(x => x.id === rec.id); if (i >= 0) list[i] = rec; else list.push(rec); };
+/** True while someone is typing or has a window open, so a background refresh never wipes what they are writing. */
+function userBusy() {
+  const m = $('modalRoot'); if (m && m.innerHTML.trim()) return true;
+  const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  return [...document.querySelectorAll('textarea')].some(t => t.value && t.value.trim());
+}
+let softBusy = false;
+async function softRefresh() {
+  if (softBusy || !state.token) return;
+  softBusy = true;
+  try {
+    const rev = state.rev || 0;
+    const r = await api('getAll');
+    if (handleAuthError(r) || !r || r.error) return;
+    if ((state.rev || 0) !== rev) { softBusy = false; softRefresh(); return; }   // another save happened meanwhile: take a newer copy
+    state.data = r; state.user = r.user; state.syncedAt = new Date();
+    if (state.selectedId && !state.data.students.some(s => s.id === state.selectedId)) state.selectedId = null;
+    if (!userBusy()) render();
+  } catch (e) { /* the next save or refresh will catch up */ }
+  finally { softBusy = false; }
 }
 async function docRun(mode, term) {
   const sid = state.selectedId; if (!sid) return;
@@ -1890,7 +1917,7 @@ const actions = {
     const editing = document.querySelector('#modalRoot [data-act="archiveStudent"]') ? student() : null;
     const r = await api('saveStudent', { student: collectStudent(editing) });
     if (r && r.ok) { state.selectedId = r.student.id; state.view = 'home'; }
-    await afterSave(r, 'Student saved.');
+    await afterSave(r, 'Student saved.', x => upsertById(state.data.students, x.student));
   },
   archiveStudent: async () => {
     if (!confirm('Remove this student from the portal? Their record is archived, not erased.')) return;
@@ -1905,13 +1932,16 @@ const actions = {
     const rows = [...document.querySelectorAll('#accRows .accrow')].map(r => ({
       id: r.querySelector('[name=aId]').value, name: r.querySelector('[name=aName]').value, appliesTo: r.querySelector('[name=aApplies]').value, source: r.querySelector('[name=aSource]').value }));
     const r = await api('saveStudent', { student: Object.assign({}, student(), { accommodations: rows }) });
-    await afterSave(r, 'Accommodations saved.');
+    await afterSave(r, 'Accommodations saved.', x => upsertById(state.data.students, x.student));
   },
   logUse: async () => {
     const r = await api('logAccommodationUse', { studentId: state.selectedId, accommodationId: val('logAcc'), date: val('logDate'), result: val('logResult'), note: val('logNote') });
     if (handleAuthError(r)) return;
     if (r.error) { state.notice = { type:'err', text: r.error }; render(); return; }
-    state.notice = { type:'ok', text:'Logged. Thank you.' }; await loadAll();
+    state.notice = { type:'ok', text:'Logged. Thank you.' };
+    const st = r.entry && state.data && state.data.students.find(x => x.id === state.selectedId);
+    if (st) { st.accommodationLog = st.accommodationLog || []; st.accommodationLog.push(r.entry); state.rev = (state.rev || 0) + 1; render(); softRefresh(); }
+    else await loadAll();
   },
   addGroup: () => { state.editingGroup = null; groupModal(null); },
   editGroup: el => { state.editingGroup = el.dataset.id; groupModal(groupById(el.dataset.id)); },
@@ -1995,17 +2025,17 @@ const actions = {
     const meas = val(p + 'Measure');
     const r = await api('saveProgress', { entry: { id: id || undefined, studentId: state.selectedId, measure: meas, date: val(p + 'Date'), score: val(p + 'Score'), note: val(p + 'Note') } });
     if (r && r.ok) state.pmGroup = /^NWEA/.test(meas) ? 'NWEA' : meas;
-    await afterSave(r, 'Entry saved.');
+    await afterSave(r, 'Entry saved.', x => upsertById(state.data.records.progress, x.entry));
   },
   editProgress: el => { const e = recs().progress.find(x => x.id === el.dataset.id); if (e) progressModal(e); },
   voidProgress: async el => {
     if (!confirm('Remove this progress entry?')) return;
-    await afterSave(await api('voidProgress', { id: el.dataset.id }), 'Entry removed.');
+    await afterSave(await api('voidProgress', { id: el.dataset.id }), 'Entry removed.', () => { state.data.records.progress = state.data.records.progress.filter(x => x.id !== el.dataset.id); });
   },
   saveNote: async el => {
     const p = el.dataset.p, id = el.dataset.id;
     const att = attState(p).list.map(f => ({ id: f.id }));
-    const ok = await afterSave(await api('saveNote', { note: { id: id || undefined, studentId: state.selectedId, type: val(p + 'Type'), date: val(p + 'Date'), who: val(p + 'Who'), text: val(p + 'Text'), attachments: att } }), 'Entry saved.');
+    const ok = await afterSave(await api('saveNote', { note: { id: id || undefined, studentId: state.selectedId, type: val(p + 'Type'), date: val(p + 'Date'), who: val(p + 'Who'), text: val(p + 'Text'), attachments: att } }), 'Entry saved.', x => upsertById(state.data.records.notes, x.note));
     if (ok !== false && state.att) { delete state.att[p]; render(); }
   },
   attFind: async el => {
@@ -2025,7 +2055,7 @@ const actions = {
   editNote: el => { const e = recs().notes.find(x => x.id === el.dataset.id); if (e) noteModal(e); },
   voidNote: async el => {
     if (!confirm('Remove this documentation entry?')) return;
-    await afterSave(await api('voidNote', { id: el.dataset.id }), 'Entry removed.');
+    await afterSave(await api('voidNote', { id: el.dataset.id }), 'Entry removed.', () => { state.data.records.notes = state.data.records.notes.filter(x => x.id !== el.dataset.id); });
   },
   readPaste: () => startUpload($('guPaste').value),
   cancelUpload: () => { state.gu = null; render(); },
